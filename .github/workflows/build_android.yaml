@@ -33,9 +33,19 @@
           run: |
             apk="app/build/outputs/apk/release/app-release.apk"
             apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+            keystore="$RUNNER_TEMP/gallery-cpu-only.keystore"
+            keytool -genkeypair -noprompt \
+              -keystore "$keystore" \
+              -storepass android \
+              -keypass android \
+              -alias gallery \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Gallery CPU Only"
             "$apksigner" sign \
-              --ks "$HOME/.android/debug.keystore" \
-              --ks-key-alias androiddebugkey \
+              --ks "$keystore" \
+              --ks-key-alias gallery \
               --ks-pass pass:android \
               --key-pass pass:android \
               --v1-signing-enabled true \
