@@ -24,7 +24,6 @@ import com.google.ai.edge.gallery.common.cleanUpMediapipeTaskErrorMessage
 import com.google.ai.edge.gallery.common.metrics.InferenceStatus
 import com.google.ai.edge.gallery.common.metrics.MetricsTracker
 import com.google.ai.edge.gallery.common.metrics.asSession
-import com.google.ai.edge.gallery.data.Accelerator
 import com.google.ai.edge.gallery.data.ConfigKeys
 import com.google.ai.edge.gallery.data.DEFAULT_MAX_TOKEN
 import com.google.ai.edge.gallery.data.DEFAULT_TEMPERATURE
@@ -202,23 +201,10 @@ object LlmChatModelHelper : LlmModelHelper {
     // Prepare options.
     val maxTokens =
       model.getIntConfigValue(key = ConfigKeys.MAX_TOKENS, defaultValue = DEFAULT_MAX_TOKEN)
-    val visionBackend =
-      when (model.currentVisionAccelerator) {
-        Accelerator.CPU -> Backend.CPU()
-        Accelerator.GPU -> Backend.GPU()
-        Accelerator.NPU -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
-        Accelerator.TPU -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
-        else -> Backend.GPU()
-      }
+    val visionBackend = Backend.CPU()
     val shouldEnableImage = supportImage
     val shouldEnableAudio = supportAudio
-    val preferredBackend =
-      when (model.currentAccelerator ?: Accelerator.GPU) {
-        Accelerator.CPU -> Backend.CPU()
-        Accelerator.GPU -> Backend.GPU()
-        Accelerator.NPU -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
-        Accelerator.TPU -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)
-      }
+    val preferredBackend = Backend.CPU()
     Log.d(TAG, "Preferred backend: $preferredBackend")
 
     val modelPath = model.getPath(context = context)
@@ -400,17 +386,12 @@ object LlmChatModelHelper : LlmModelHelper {
     val topP = model.getFloatConfigValue(key = ConfigKeys.TOPP, defaultValue = DEFAULT_TOPP)
     val temperature =
       model.getFloatConfigValue(key = ConfigKeys.TEMPERATURE, defaultValue = DEFAULT_TEMPERATURE)
-    val accelerator = model.currentAccelerator ?: Accelerator.GPU
     val samplerConfig =
-      if (accelerator == Accelerator.NPU || accelerator == Accelerator.TPU) {
-        null
-      } else {
-        SamplerConfig(
-          topK = topK,
-          topP = topP.toDouble(),
-          temperature = temperature.toDouble(),
-        )
-      }
+      SamplerConfig(
+        topK = topK,
+        topP = topP.toDouble(),
+        temperature = temperature.toDouble(),
+      )
     ExperimentalFlags.enableConversationConstrainedDecoding = enableConversationConstrainedDecoding
     return try {
       engine.createConversation(
@@ -532,7 +513,6 @@ object LlmChatModelHelper : LlmModelHelper {
     val isEphemeral = extraContext[EXTRA_CONTEXT_EPHEMERAL_INFERENCE] == "true"
     val conversation =
       if (isEphemeral) {
-        val accelerator = model.currentAccelerator ?: Accelerator.GPU
         val topK = model.getIntConfigValue(key = ConfigKeys.TOPK, defaultValue = DEFAULT_TOPK)
         val topP = model.getFloatConfigValue(key = ConfigKeys.TOPP, defaultValue = DEFAULT_TOPP)
         val temperature =
@@ -543,15 +523,11 @@ object LlmChatModelHelper : LlmModelHelper {
         instance.engine.createConversation(
           ConversationConfig(
             samplerConfig =
-              if (accelerator == Accelerator.NPU || accelerator == Accelerator.TPU) {
-                null
-              } else {
-                SamplerConfig(
-                  topK = topK,
-                  topP = topP.toDouble(),
-                  temperature = temperature.toDouble(),
-                )
-              },
+              SamplerConfig(
+                topK = topK,
+                topP = topP.toDouble(),
+                temperature = temperature.toDouble(),
+              ),
           )
         )
       } else {

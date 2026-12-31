@@ -57,6 +57,14 @@ For users without Google Play access, install the apk from the [**latest release
 
 * **100% On-Device Privacy**: All model inferences happen directly on your device hardware. No internet is required, ensuring total privacy for your prompts, images, and sensitive data.
 
+## CPU-only LLM mode
+
+This copy configures LiteRT-LM LLM inference to use the device CPU, including the vision encoder.
+GPU/NPU accelerator choices are disabled for LLMs and imported models, and hardware-specific
+AICore LLM entries are omitted. Use CPU-compatible `.litertlm` models; CPU inference may be slower
+than accelerator-backed inference and still depends on available memory and model compatibility.
+Other non-LLM features retain their own runtime and hardware requirements.
+
 ## 🏁 Get Started in Minutes!
 
 1. **Check OS Requirement**: Android 12 and up, and iOS 17 and up.

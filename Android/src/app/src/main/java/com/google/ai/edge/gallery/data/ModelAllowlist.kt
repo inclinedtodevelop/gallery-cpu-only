@@ -193,6 +193,11 @@ data class AllowedModel(
           BuiltInTaskId.LLM_ASK_IMAGE in safeTaskTypes ||
           BuiltInTaskId.LLM_MOBILE_ACTIONS in safeTaskTypes ||
           BuiltInTaskId.LLM_TINY_GARDEN in safeTaskTypes)
+    if (isLlmModel && resolvedRuntime == RuntimeType.AICORE) {
+      Log.i(TAG, "Ignoring AICore LLM '$name' in the CPU-only build")
+      return null
+    }
+
     var configs: MutableList<Config> = mutableListOf()
     var llmMaxToken = DEFAULT_MAX_TOKEN
     var accelerators: List<Accelerator> = DEFAULT_ACCELERATORS
@@ -222,9 +227,12 @@ data class AllowedModel(
     }
 
     Accelerator.fromLabel(defaultConfig?.visionAccelerator)?.let { visionAccelerator = it }
-    val audioAccelerator = Accelerator.fromLabel(defaultConfig?.audioAccelerator)
+    var audioAccelerator = Accelerator.fromLabel(defaultConfig?.audioAccelerator)
 
     if (isLlmModel) {
+      accelerators = listOf(Accelerator.CPU)
+      visionAccelerator = Accelerator.CPU
+      audioAccelerator = Accelerator.CPU
       val defaultTopK: Int = defaultConfig?.topK ?: DEFAULT_TOPK
       val defaultTopP: Float = defaultConfig?.topP ?: DEFAULT_TOPP
       val defaultTemperature: Float = defaultConfig?.temperature ?: DEFAULT_TEMPERATURE
