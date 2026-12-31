@@ -29,6 +29,20 @@
           run: echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0"
         - name: Build
           run: ./gradlew assembleRelease
+        - name: Add v1 signature for package installer compatibility
+          run: |
+            apk="app/build/outputs/apk/release/app-release.apk"
+            apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+            "$apksigner" sign \
+              --ks "$HOME/.android/debug.keystore" \
+              --ks-key-alias androiddebugkey \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --out "$RUNNER_TEMP/app-release-signed.apk" \
+              "$apk"
+            mv "$RUNNER_TEMP/app-release-signed.apk" "$apk"
         - name: Upload APK
           uses: actions/upload-artifact@v4
           with:
