@@ -226,6 +226,11 @@ data class AllowedModel(
       }
     }
 
+    if (isLlmModel && Accelerator.CPU !in accelerators) {
+      Log.i(TAG, "Ignoring LLM '$name' because the allowlist does not declare CPU support")
+      return null
+    }
+
     Accelerator.fromLabel(defaultConfig?.visionAccelerator)?.let { visionAccelerator = it }
     var audioAccelerator = Accelerator.fromLabel(defaultConfig?.audioAccelerator)
 
