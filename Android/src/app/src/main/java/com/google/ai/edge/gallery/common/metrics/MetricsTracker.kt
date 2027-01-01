@@ -67,8 +67,8 @@ interface MetricsTracker {
 
   /**
    * Records the model's initialization outcome (`Initialized` or `Failed`), duration, and active
-   * sampler configuration from [Model], dispatching telemetry to Logcat and Firebase Analytics when
-   * metrics tracking is enabled.
+   * sampler configuration from [Model], writing local diagnostics to Logcat when tracking is
+   * enabled.
    */
   fun onModelInitialized()
 
@@ -151,9 +151,7 @@ interface MetricsTracker {
       timeSource: TimeSource = TimeSource.Monotonic,
     ): MetricsTracker {
 
-      val enableInferenceMetrics = false
-
-      if (!enableInferenceMetrics) {
+      if (!model.supportModelBenchmark) {
         // Returns a no-op tracker if benchmark telemetry is disabled or the model does not support
         // benchmark mode.
         return NoOpMetricsTracker()
@@ -283,7 +281,7 @@ internal constructor(
    * Whether live metrics streaming is enabled for this tracker instance. Captured once at
    * construction time so the live stream behavior remains consistent across the session.
    */
-  private val enableLiveMetrics: Boolean = false
+  private val enableLiveMetrics: Boolean = true
 
   private val liveUpdateSampler: PeriodicSampler? =
     if (enableLiveMetrics) {

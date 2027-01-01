@@ -16,12 +16,8 @@
 
 package com.google.ai.edge.gallery.common.metrics
 
-import android.os.Bundle
 import android.util.Log
-import com.google.ai.edge.gallery.GalleryEvent
-import com.google.ai.edge.gallery.InferenceMetricsParam
 import com.google.ai.edge.gallery.data.Model
-import com.google.ai.edge.gallery.firebaseAnalytics
 import com.google.ai.edge.gallery.proto.LlmConfig
 import java.util.Locale
 import kotlin.time.Duration
@@ -29,10 +25,9 @@ import kotlin.time.Duration
 private const val TAG = "AGMetricsLogger"
 
 /**
- * Inference telemetry logger that provides:
+ * Local inference metrics logger that provides:
  *
  * 1. Logging to device log for debugging.
- * 2. Logging to Firebase Analytics for analysis.
  */
 internal class MetricsLogger(internal val model: Model, internal val taskId: String) {
 
@@ -58,14 +53,6 @@ internal class MetricsLogger(internal val model: Model, internal val taskId: Str
     val image = if (llmConfig.supportImage) 1 else 0
     val audio = if (llmConfig.supportAudio) 1 else 0
     return "thinking=$thinking, spec_decode=$specDecode, image=$image, audio=$audio"
-  }
-
-  private fun Bundle.putLlmConfig(llmConfig: LlmConfig) {
-    val samplerConfigStr = formatSamplerConfig(llmConfig)
-    if (samplerConfigStr.isNotEmpty()) {
-      putString(InferenceMetricsParam.SAMPLER_CONFIG.key, samplerConfigStr)
-    }
-    putString(InferenceMetricsParam.MODEL_CAPABILITIES.key, formatModelCapabilities(llmConfig))
   }
 
   private fun formatStatus(status: InferenceStatus): String {
@@ -130,18 +117,9 @@ internal class MetricsLogger(internal val model: Model, internal val taskId: Str
     }
   }
 
-  private fun Bundle.putCommonMetadata() {
-    putString(InferenceMetricsParam.MODEL_ID.key, model.name)
-    val modelVersion = model.downloadInfo.version
-    if (modelVersion.isNotEmpty()) {
-      putString(InferenceMetricsParam.MODEL_VERSION.key, modelVersion)
-    }
-    putString(InferenceMetricsParam.CAPABILITY_NAME.key, taskId)
-  }
-
   /**
-   * Dispatches model initialization telemetry to Logcat and Firebase Analytics based on the current
-   * [Model.initStatusFlow] state (`Initialized` or `Failed`) and active [Model] configuration.
+   * Logs model initialization metrics locally based on the current [Model.initStatusFlow] state
+   * (`Initialized` or `Failed`) and active [Model] configuration.
    */
   fun logModelInitialization() {
     val (status, initDuration, errorMessage) =
@@ -154,7 +132,6 @@ internal class MetricsLogger(internal val model: Model, internal val taskId: Str
       }
     val llmConfig = model.toLlmConfig()
     logModelInitToLogcat(initDuration, status, llmConfig, errorMessage)
-    logModelInitToFirebase(initDuration, status, llmConfig)
   }
 
   /** Logs model initialization telemetry to Logcat for debugging. */
@@ -178,46 +155,9 @@ internal class MetricsLogger(internal val model: Model, internal val taskId: Str
     )
   }
 
-  /** Uploads privacy-compliant model initialization telemetry to Firebase Analytics. */
-  internal fun logModelInitToFirebase(
-    initDuration: Duration,
-    status: InferenceStatus.Code,
-    llmConfig: LlmConfig,
-  ) {
-    val analytics = firebaseAnalytics ?: return
-    val bundle = buildModelInitBundle(initDuration, status, llmConfig)
-    try {
-      analytics.logEvent(GalleryEvent.MODEL_INITIALIZE.id, bundle)
-    } catch (e: Exception) {
-      Log.w(TAG, "Failed to log model initialization to Firebase Analytics", e)
-    }
-  }
-
-  /**
-   * Constructs a strongly typed, privacy-preserving [Bundle] containing model initialization
-   * duration and sampler configuration for Firebase Analytics.
-   */
-  internal fun buildModelInitBundle(
-    initDuration: Duration,
-    status: InferenceStatus.Code,
-    llmConfig: LlmConfig,
-  ): Bundle {
-    return Bundle().apply {
-      putCommonMetadata()
-      val accelerator = model.currentAccelerator?.name ?: ""
-      if (accelerator.isNotEmpty()) {
-        putString(InferenceMetricsParam.ACCELERATOR.key, accelerator)
-      }
-      putString(InferenceMetricsParam.STATUS.key, status.name)
-      putLong(InferenceMetricsParam.INIT_DURATION_MS.key, initDuration.inWholeMilliseconds)
-      putLlmConfig(llmConfig)
-    }
-  }
-
-  /** Dispatches turn-end inference metrics to Logcat and Firebase Analytics. */
+  /** Logs turn-end inference metrics locally. */
   fun logMetrics(metrics: InferenceMetrics, isLiveMetricsEnabled: Boolean) {
     logToLogcat(metrics, isLiveMetricsEnabled = isLiveMetricsEnabled)
-    logToFirebase(metrics, isLiveMetricsEnabled = isLiveMetricsEnabled)
   }
 
   /** Logs the turn-end inference metrics to Logcat for debugging. */
@@ -234,102 +174,5 @@ internal class MetricsLogger(internal val model: Model, internal val taskId: Str
         "  • Context:       ${if (metrics.inference.hasContext()) formatContext(metrics.inference.context) else "N/A"}\n" +
         "  • Memory:        ${if (metrics.hasMemory()) formatMemory(metrics.memory) else "N/A"}",
     )
-  }
-
-  /** Uploads privacy-compliant, non-PII inference performance metrics to Firebase Analytics. */
-  internal fun logToFirebase(metrics: InferenceMetrics, isLiveMetricsEnabled: Boolean) {
-    val analytics = firebaseAnalytics ?: return
-    val bundle = buildFirebaseBundle(metrics, isLiveMetricsEnabled = isLiveMetricsEnabled)
-    try {
-      analytics.logEvent(GalleryEvent.INFERENCE_METRICS.id, bundle)
-    } catch (e: Exception) {
-      Log.w(TAG, "Failed to log inference metrics to Firebase Analytics", e)
-    }
-  }
-
-  /**
-   * Constructs a strongly typed, privacy-preserving [Bundle] containing numerical telemetry and
-   * non-PII diagnostic metadata for Firebase Analytics.
-   */
-  internal fun buildFirebaseBundle(
-    metrics: InferenceMetrics,
-    isLiveMetricsEnabled: Boolean,
-  ): Bundle {
-    return Bundle().apply {
-      putCommonMetadata()
-      if (metrics.metadata.accelerator.isNotEmpty()) {
-        putString(InferenceMetricsParam.ACCELERATOR.key, metrics.metadata.accelerator)
-      }
-      if (metrics.metadata.hasLlmConfig()) {
-        putLlmConfig(metrics.metadata.llmConfig)
-      }
-      val status = metrics.inference.status
-      putString(InferenceMetricsParam.STATUS.key, status.code.name)
-
-      // Log sanitized non-PII enum error or cancellation code if turn did not succeed.
-      if (status.code != InferenceStatus.Code.SUCCESS) {
-        val errorCode =
-          if (status.cancellationReason != CancellationReason.CANCELLATION_REASON_UNSPECIFIED) {
-            status.cancellationReason.name
-          } else {
-            status.code.name
-          }
-        putString(InferenceMetricsParam.ERROR_CODE.key, errorCode)
-      }
-
-      putInt(InferenceMetricsParam.TURN_INDEX.key, metrics.inference.turnIndex)
-      putBoolean(InferenceMetricsParam.LIVE_METRICS_ENABLED.key, isLiveMetricsEnabled)
-
-      // Latency & Speed metrics.
-      val latency = metrics.inference.latency
-      if (latency.hasTotalLatencyMs()) {
-        putLong(InferenceMetricsParam.TOTAL_LATENCY_MS.key, latency.totalLatencyMs)
-      }
-      if (latency.hasTtftMs()) {
-        putLong(InferenceMetricsParam.TTFT_MS.key, latency.ttftMs)
-      }
-      if (latency.hasDecodeDurationMs()) {
-        putLong(InferenceMetricsParam.DECODE_DURATION_MS.key, latency.decodeDurationMs)
-      }
-      if (latency.hasPrefillSpeedTps()) {
-        putDouble(InferenceMetricsParam.PREFILL_SPEED_TPS.key, latency.prefillSpeedTps.toDouble())
-      }
-      if (latency.hasDecodeSpeedTps()) {
-        putDouble(InferenceMetricsParam.DECODE_SPEED_TPS.key, latency.decodeSpeedTps.toDouble())
-      }
-
-      // Token counts.
-      val tokens = metrics.inference.tokens
-      if (tokens.hasPromptTokens()) {
-        putInt(InferenceMetricsParam.PROMPT_TOKENS.key, tokens.promptTokens)
-      }
-      if (tokens.hasOutputTokens()) {
-        putInt(InferenceMetricsParam.OUTPUT_TOKENS.key, tokens.outputTokens)
-      }
-      if (tokens.hasTotalTokens()) {
-        putInt(InferenceMetricsParam.TURN_TOTAL_TOKENS.key, tokens.totalTokens)
-      }
-
-      // Context KV-cache token metrics.
-      val tokenContext = metrics.inference.context
-      if (tokenContext.hasConsumedContextTokens()) {
-        putInt(
-          InferenceMetricsParam.CONSUMED_CONTEXT_TOKENS.key,
-          tokenContext.consumedContextTokens,
-        )
-      }
-      if (tokenContext.hasMaxContextTokens()) {
-        putInt(InferenceMetricsParam.MAX_CONTEXT_TOKENS.key, tokenContext.maxContextTokens)
-      }
-
-      // Hardware sensor metrics (memory).
-      val memory = metrics.memory
-      if (memory.hasPeakMemoryMb()) {
-        putDouble(InferenceMetricsParam.PEAK_MEMORY_MB.key, memory.peakMemoryMb.toDouble())
-      }
-      if (memory.hasAverageMemoryMb()) {
-        putDouble(InferenceMetricsParam.AVG_MEMORY_MB.key, memory.averageMemoryMb.toDouble())
-      }
-    }
   }
 }

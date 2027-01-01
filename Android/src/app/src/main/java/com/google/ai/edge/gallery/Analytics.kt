@@ -17,39 +17,17 @@
 package com.google.ai.edge.gallery
 
 import android.os.Bundle
-import android.util.Log
 import androidx.annotation.VisibleForTesting
-import com.google.firebase.Firebase
-import com.google.firebase.analytics.FirebaseAnalytics
-import com.google.firebase.analytics.analytics
-
-private const val TAG = "AGAnalyticsFirebase"
 
 /**
- * The [FirebaseAnalytics] instance, or `null` if Firebase Analytics is not available.
+ * Compatibility wrapper for legacy event call sites. Event delivery is intentionally disabled.
  *
- * Resolved once on first access.
- */
-private val firebaseAnalyticsDelegate: FirebaseAnalytics? by lazy {
-  runCatching { Firebase.analytics }
-    .onFailure { exception ->
-      // Firebase.analytics can throw an exception if goolgle-services is not set up, e.g.,
-      // missing google-services.json.
-      Log.w(TAG, "Firebase Analytics is not available", exception)
-    }
-    .getOrNull()
-}
-
-/**
- * Thin wrapper around [FirebaseAnalytics] exposing the subset of its API used by the app.
- *
- * [FirebaseAnalytics] is a final class that is unavailable in Robolectric unit tests, so tests set
- * [eventHandler] or [galleryEventSinkForTesting] to intercept and verify logged events and their
- * parameters instead.
+ * Tests can still use [eventHandler] or [galleryEventSinkForTesting] to inspect existing event
+ * call sites without enabling network delivery.
  */
 object GalleryAnalytics {
   /**
-   * Optional handler that intercepts every logged event instead of sending it to Firebase.
+   * Optional test handler for checking that legacy call sites still emit expected events.
    *
    * Unit tests set this to verify logged event names and parameters, and must reset it to `null`
    * when done.
@@ -57,52 +35,30 @@ object GalleryAnalytics {
   @VisibleForTesting @Volatile var eventHandler: ((name: String, params: Bundle?) -> Unit)? = null
 
   /**
-   * When set, receives every event logged through [logGalleryEvent] instead of Firebase Analytics.
+   * Optional test sink for checking legacy gallery event call sites.
    *
    * Tests set it to capture the logged events and their params, and reset it to null afterwards.
    */
   @VisibleForTesting @Volatile var galleryEventSinkForTesting: ((String, Bundle) -> Unit)? = null
 
   /**
-   * Logs the [name] event with [params] to Firebase Analytics, or forwards it to [eventHandler]
-   * instead when one is set.
+   * Does not send events outside the process. The test handler is only for local tests.
    */
   fun logEvent(name: String, params: Bundle? = null) {
-    val handler = eventHandler
-    if (handler != null) {
-      handler(name, params)
-      return
-    }
-    firebaseAnalyticsDelegate?.logEvent(name, params)
+    eventHandler?.invoke(name, params)
   }
 
   /**
-   * Logs the Firebase Analytics event [name] with [params], or hands it to
-   * [galleryEventSinkForTesting] in tests.
+   * Does not send events outside the process. The test sink is only for local tests.
    */
   fun logGalleryEvent(name: String, params: Bundle) {
-    val sink = galleryEventSinkForTesting
-    if (sink != null) {
-      sink(name, params)
-      return
-    }
-    firebaseAnalytics?.logEvent(name, params)
-  }
-
-  /** Enables or disables Firebase Analytics collection for this app. */
-  fun setAnalyticsCollectionEnabled(enabled: Boolean) {
-    firebaseAnalyticsDelegate?.setAnalyticsCollectionEnabled(enabled)
+    galleryEventSinkForTesting?.invoke(name, params)
   }
 }
 
-/**
- * Returns [GalleryAnalytics] if events can be logged, i.e. when [GalleryAnalytics.eventHandler] is
- * set or Firebase Analytics is available, or `null` otherwise.
- */
-val firebaseAnalytics: GalleryAnalytics?
-  get() = GalleryAnalytics.takeIf {
-    GalleryAnalytics.eventHandler != null || firebaseAnalyticsDelegate != null
-  }
+/** Compatibility accessor retained for call sites; the wrapper never performs network I/O. */
+val firebaseAnalytics: GalleryAnalytics
+  get() = GalleryAnalytics
 
 enum class GalleryEvent(val id: String) {
   CAPABILITY_SELECT(id = "capability_select"),

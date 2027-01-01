@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.google.ai.edge.gallery.agent.sessions.LlmSessionManager
 import com.google.ai.edge.gallery.proto.AudioMessageProto
 import com.google.ai.edge.gallery.proto.ChatMessageProto
+import com.google.ai.edge.gallery.proto.ChatPerformanceStatsProto
 import com.google.ai.edge.gallery.proto.ChatSideProto
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
@@ -78,6 +79,12 @@ object ChatMessageMapper {
             side = side,
             latencyMs = protoMsg.latencyMs,
             isMarkdown = protoMsg.isMarkdown,
+            performanceStats =
+              if (protoMsg.hasPerformanceStats()) {
+                protoMsg.performanceStats.toChatMessagePerformanceStats()
+              } else {
+                null
+              },
             accelerator = protoMsg.accelerator,
             hideSenderLabel = protoMsg.hideSenderLabel,
           )
@@ -209,6 +216,9 @@ object ChatMessageMapper {
             .setAccelerator(msg.accelerator)
             .setHideSenderLabel(msg.hideSenderLabel)
             .setIsMarkdown(msg.isMarkdown)
+          msg.performanceStats?.let { stats ->
+            builder.setPerformanceStats(stats.toProto())
+          }
         }
         is ChatMessageThinking -> {
           builder
@@ -316,4 +326,28 @@ object ChatMessageMapper {
     withContext(dispatcher) {
       messages.mapNotNull { serializeMessage(it, sessionId, sessionManager, dispatcher) }
     }
+
+  private fun ChatPerformanceStatsProto.toChatMessagePerformanceStats() =
+    ChatMessagePerformanceStats(
+      inputTokens = if (hasInputTokens()) inputTokens else null,
+      outputTokens = if (hasOutputTokens()) outputTokens else null,
+      prefillTokensPerSecond =
+        if (hasPrefillTokensPerSecond()) prefillTokensPerSecond else null,
+      outputTokensPerSecond =
+        if (hasOutputTokensPerSecond()) outputTokensPerSecond else null,
+      timeToFirstTokenMs = if (hasTimeToFirstTokenMs()) timeToFirstTokenMs else null,
+      processMemoryBeforeMb = if (hasProcessMemoryBeforeMb()) processMemoryBeforeMb else null,
+      processMemoryAfterMb = if (hasProcessMemoryAfterMb()) processMemoryAfterMb else null,
+    )
+
+  private fun ChatMessagePerformanceStats.toProto() =
+    ChatPerformanceStatsProto.newBuilder().apply {
+      inputTokens?.let { setInputTokens(it) }
+      outputTokens?.let { setOutputTokens(it) }
+      prefillTokensPerSecond?.let { setPrefillTokensPerSecond(it) }
+      outputTokensPerSecond?.let { setOutputTokensPerSecond(it) }
+      timeToFirstTokenMs?.let { setTimeToFirstTokenMs(it) }
+      processMemoryBeforeMb?.let { setProcessMemoryBeforeMb(it) }
+      processMemoryAfterMb?.let { setProcessMemoryAfterMb(it) }
+    }.build()
 }

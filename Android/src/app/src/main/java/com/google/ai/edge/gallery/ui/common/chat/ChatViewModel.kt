@@ -874,6 +874,19 @@ abstract class ChatViewModel(
     }
   }
 
+  protected fun updateLastTextMessagePerformanceStats(
+    model: Model,
+    performanceStats: ChatMessagePerformanceStats,
+  ) {
+    updateMessages(model) { currentMessages ->
+      val lastMessage =
+        currentMessages.lastOrNull() as? ChatMessageText ?: return@updateMessages null
+      val updatedMessage =
+        lastMessage.clone().apply { this.performanceStats = performanceStats }
+      currentMessages.toMutableList().apply { this[lastIndex] = updatedMessage }
+    }
+  }
+
   fun replaceLastMessage(model: Model, message: ChatMessage, type: ChatMessageType) {
     updateMessages(model) { currentMessages ->
       val index = currentMessages.indexOfLast { it.type == type }

@@ -627,6 +627,7 @@ private fun buildFirstMessageWithHistory(
     latencyMs = originalShortMessage.latencyMs,
     isMarkdown = originalShortMessage.isMarkdown,
     llmBenchmarkResult = originalShortMessage.llmBenchmarkResult,
+    performanceStats = originalShortMessage.performanceStats,
     accelerator = originalShortMessage.accelerator,
     hideSenderLabel = originalShortMessage.hideSenderLabel,
     data = originalShortMessage.data,

@@ -22,7 +22,6 @@ import com.google.ai.edge.gallery.data.DataStoreRepository
 import com.google.ai.edge.gallery.notifications.NotificationScheduleManager
 import com.google.ai.edge.gallery.services.tts.TtsMemoryTrimCallbacks
 import com.google.ai.edge.gallery.ui.theme.ThemeSettings
-import com.google.firebase.FirebaseApp
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -35,8 +34,8 @@ class GalleryApplication : Application() {
 
   override fun onCreate() {
     // androidx.pdf parses PDFs in an isolated service process, which also instantiates this
-    // Application. Isolated processes have no access to storage or most system services (e.g.
-    // Firebase initialization crashes there), so skip all app initialization in them.
+    // Application. Isolated processes have no access to storage or most system services, so skip
+    // all app initialization in them.
     if (Process.isIsolated()) {
       return
     }
@@ -49,7 +48,5 @@ class GalleryApplication : Application() {
     // Load saved theme.
     ThemeSettings.themeOverride.value = dataStoreRepository.readTheme()
 
-    FirebaseApp.initializeApp(this)
-    firebaseAnalytics?.setAnalyticsCollectionEnabled(dataStoreRepository.readFirebaseAnalytics())
   }
 }

@@ -23,18 +23,18 @@ import com.google.ai.edge.gallery.GalleryAnalytics.logGalleryEvent
 private const val TAG = "AGAnalytics"
 
 /**
- * A Firebase Analytics event: its [name] and its [params].
+ * Legacy local event metadata: its [name] and its [params].
  *
- * Each param value is a [String], [Long], or [Double], the only types Firebase Analytics accepts on
- * Android. Log booleans as 0/1 with [toAnalyticsLong]. Never put user content (prompts,
+ * Each param value is a [String], [Long], or [Double]. Log booleans as 0/1 with
+ * [toAnalyticsLong]. Never put user content (prompts,
  * transcripts, words, file paths, or exception messages) in [params].
  */
 data class GalleryAnalyticsEvent(val name: String, val params: Map<String, Any>)
 
-/** Returns this boolean as the 0/1 value analytics params use for booleans. */
+/** Returns this boolean as the 0/1 value legacy event parameters use for booleans. */
 internal fun Boolean.toAnalyticsLong(): Long = if (this) 1L else 0L
 
-/** Returns [params][GalleryAnalyticsEvent.params] as a Firebase Analytics [Bundle]. */
+/** Returns [params][GalleryAnalyticsEvent.params] as a [Bundle]. */
 fun GalleryAnalyticsEvent.toBundle(): Bundle =
   Bundle().apply {
     for ((key, value) in params) {
@@ -56,8 +56,7 @@ fun GalleryAnalyticsEvent.toLogString(): String =
 /** Logs [GalleryAnalyticsEvent]s. */
 object GalleryAnalyticsLogger {
   /**
-   * Logs [event] to Firebase Analytics through [logGalleryEvent], with a matching `Analytics:`
-   * debug log line under [tag].
+   * Writes [event] to the local debug log and passes it to the disabled compatibility wrapper.
    */
   fun logGalleryAnalyticsEvent(event: GalleryAnalyticsEvent, tag: String = TAG) {
     Log.d(tag, "Analytics: ${event.toLogString()}")

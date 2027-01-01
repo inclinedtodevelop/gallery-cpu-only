@@ -144,6 +144,7 @@ private const val TEXT_INPUT_HISTORY_MAX_SIZE = 50
 private const val MODEL_ALLOWLIST_FILENAME = "model_allowlist.json"
 private const val ALLOWLIST_BASE_URL =
   "https://raw.githubusercontent.com/google-ai-edge/gallery/refs/heads/main/model_allowlists"
+private const val UPSTREAM_ALLOWLIST_VERSION = "1_0_25"
 
 /**
  * Longest time [ModelManagerViewModel.initializeModel] waits for an in-flight cleanup of the same
@@ -1932,29 +1933,6 @@ constructor(
     dataStoreRepository.saveTheme(theme = theme)
   }
 
-  /**
-   * Retrieves whether Firebase Analytics collection is currently enabled.
-   *
-   * @return `true` if enabled or not explicitly disabled in settings; `false` if disabled.
-   */
-  fun readFirebaseAnalytics(): Boolean {
-    return dataStoreRepository.readFirebaseAnalytics()
-  }
-
-  /**
-   * Updates the user preference for Firebase Analytics data collection right away.
-   *
-   * Persists the setting to on-disk DataStore
-   * (`dataStoreRepository.saveFirebaseAnalytics(enabled)`) and dynamically updates the live
-   * Firebase SDK state via `firebaseAnalytics?.setAnalyticsCollectionEnabled(enabled)`.
-   *
-   * @param enabled `true` to enable diagnostic/analytics gathering; `false` to disable.
-   */
-  fun saveFirebaseAnalytics(enabled: Boolean) {
-    dataStoreRepository.saveFirebaseAnalytics(enabled = enabled)
-    firebaseAnalytics?.setAnalyticsCollectionEnabled(enabled)
-  }
-
   internal val _supportedAsrEngines =
     MutableStateFlow<Set<AsrEngineType>>(AsrEngineType.entries.toSet())
   /**
@@ -2516,12 +2494,23 @@ constructor(
               }
 
               if (modelAllowlist == null) {
-                // Load from github.
-                var version = BuildConfig.VERSION_NAME.replace(".", "_")
-                val url = getAllowlistUrl(version)
-                Log.d(TAG, "Loading model allowlist from internet. Url: $url")
-                val data = allowlistFetcher(url)
-                modelAllowlist = data?.jsonObj
+                // Try the fork's app version first, then the latest upstream versioned allowlist.
+                // Fork release numbers do not necessarily exist in the upstream catalog directory.
+                val appVersion = BuildConfig.VERSION_NAME.replace(".", "_")
+                val allowlistVersions =
+                  listOf(appVersion, UPSTREAM_ALLOWLIST_VERSION).distinct()
+                var loadedAllowlistContent: String? = null
+                for (version in allowlistVersions) {
+                  val url = getAllowlistUrl(version)
+                  Log.d(TAG, "Loading model allowlist from internet. Url: $url")
+                  val data = allowlistFetcher(url)
+                  if (data?.jsonObj != null) {
+                    modelAllowlist = data.jsonObj
+                    loadedAllowlistContent = data.textContent
+                    break
+                  }
+                  Log.w(TAG, "Model allowlist not available at $url")
+                }
 
                 if (modelAllowlist == null) {
                   Log.w(
@@ -2531,7 +2520,9 @@ constructor(
                   modelAllowlist = readModelAllowlistFromDisk()
                 } else {
                   Log.d(TAG, "Done: loading model allowlist from internet")
-                  saveModelAllowlistToDisk(modelAllowlistContent = data?.textContent ?: "{}")
+                  saveModelAllowlistToDisk(
+                    modelAllowlistContent = checkNotNull(loadedAllowlistContent)
+                  )
                 }
               }
 

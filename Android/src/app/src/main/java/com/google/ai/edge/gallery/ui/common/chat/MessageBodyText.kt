@@ -16,6 +16,8 @@
 
 package com.google.ai.edge.gallery.ui.common.chat
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.ai.edge.gallery.R
 import com.google.ai.edge.gallery.skills.SlashSkillMatcher
 import com.google.ai.edge.gallery.ui.common.BufferedFadingMarkdownText
 import com.google.ai.edge.gallery.ui.common.MarkdownText
@@ -150,6 +154,63 @@ fun MessageBodyText(
                   }
                 },
           )
+        }
+      }
+    }
+
+    if (!inProgress) {
+      message.performanceStats?.let { stats ->
+        Column(
+          modifier = Modifier.padding(bottom = 10.dp).padding(horizontal = horizontalPadding),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          stats.inputTokens?.let {
+            Text(
+              stringResource(R.string.performance_input_tokens, it),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          stats.outputTokens?.let {
+            Text(
+              stringResource(R.string.performance_output_tokens, it),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          stats.prefillTokensPerSecond?.let {
+            Text(
+              stringResource(R.string.performance_prefill_speed, it),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          stats.outputTokensPerSecond?.let {
+            Text(
+              stringResource(R.string.performance_output_speed, it),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          stats.timeToFirstTokenMs?.let {
+            Text(
+              stringResource(R.string.performance_ttft, it),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          if (stats.processMemoryBeforeMb != null && stats.processMemoryAfterMb != null) {
+            Text(
+              stringResource(
+                R.string.performance_process_memory,
+                stats.processMemoryBeforeMb,
+                stats.processMemoryAfterMb,
+                stats.processMemoryAfterMb - stats.processMemoryBeforeMb,
+              ),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
       }
     }

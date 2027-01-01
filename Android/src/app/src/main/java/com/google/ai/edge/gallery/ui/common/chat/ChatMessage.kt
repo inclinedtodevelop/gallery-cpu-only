@@ -136,6 +136,16 @@ class ChatMessageDivider(
 }
 
 /** Chat message for plain text. */
+data class ChatMessagePerformanceStats(
+  val inputTokens: Int? = null,
+  val outputTokens: Int? = null,
+  val prefillTokensPerSecond: Float? = null,
+  val outputTokensPerSecond: Float? = null,
+  val timeToFirstTokenMs: Long? = null,
+  val processMemoryBeforeMb: Float? = null,
+  val processMemoryAfterMb: Float? = null,
+)
+
 open class ChatMessageText(
   val content: String,
   override val side: ChatSide,
@@ -145,6 +155,7 @@ open class ChatMessageText(
 
   // Benchmark result for LLM response.
   var llmBenchmarkResult: ChatMessageBenchmarkLlmResult? = null,
+  var performanceStats: ChatMessagePerformanceStats? = null,
   override val accelerator: String = "",
   override val hideSenderLabel: Boolean = false,
   var data: Any? = null,
@@ -167,6 +178,7 @@ open class ChatMessageText(
         accelerator = accelerator,
         isMarkdown = isMarkdown,
         llmBenchmarkResult = llmBenchmarkResult,
+        performanceStats = performanceStats,
         hideSenderLabel = hideSenderLabel,
         data = data,
         id = id,

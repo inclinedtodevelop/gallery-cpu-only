@@ -54,6 +54,7 @@ import com.google.ai.edge.gallery.ui.common.chat.ChatMessageImage
 import com.google.ai.edge.gallery.ui.common.chat.ChatMessageInfo
 import com.google.ai.edge.gallery.ui.common.chat.ChatMessageLoading
 import com.google.ai.edge.gallery.ui.common.chat.ChatMessageMapper
+import com.google.ai.edge.gallery.ui.common.chat.ChatMessagePerformanceStats
 import com.google.ai.edge.gallery.ui.common.chat.ChatMessageText
 import com.google.ai.edge.gallery.ui.common.chat.ChatMessageThinking
 import com.google.ai.edge.gallery.ui.common.chat.ChatMessageType
@@ -519,6 +520,7 @@ open class LlmChatViewModelBase(
                   return@collect
                 }
                 try {
+                  persistLastTurnPerformanceStats(model)
                   persistCurrentSession(model = model, taskId = currentTaskId)
                   val isLimitReached =
                     llmSessionManager.isTokenLimitReached(currentSessionId, model)
@@ -587,6 +589,37 @@ open class LlmChatViewModelBase(
         }
       }
     }
+  }
+
+  private fun persistLastTurnPerformanceStats(model: Model) {
+    val instance =
+      (model.initStatusFlow.value as? Model.InitializationStatus.Initialized)?.instance
+        as? LlmModelInstance
+        ?: return
+    val metrics = instance.lastTurnMetrics ?: return
+    val inference = metrics.inference
+    val latency = inference.latency
+    val tokens = inference.tokens
+    updateLastTextMessagePerformanceStats(
+      model = model,
+      performanceStats =
+        ChatMessagePerformanceStats(
+          inputTokens =
+            if (inference.hasTokens() && tokens.hasPromptTokens()) tokens.promptTokens else null,
+          outputTokens =
+            if (inference.hasTokens() && tokens.hasOutputTokens()) tokens.outputTokens else null,
+          prefillTokensPerSecond =
+            if (inference.hasLatency() && latency.hasPrefillSpeedTps()) latency.prefillSpeedTps
+            else null,
+          outputTokensPerSecond =
+            if (inference.hasLatency() && latency.hasDecodeSpeedTps()) latency.decodeSpeedTps
+            else null,
+          timeToFirstTokenMs =
+            if (inference.hasLatency() && latency.hasTtftMs()) latency.ttftMs else null,
+          processMemoryBeforeMb = instance.lastTurnMemoryBeforeMb,
+          processMemoryAfterMb = instance.lastTurnMemoryAfterMb,
+        ),
+    )
   }
 
   private fun finishTurn(model: Model, terminalStatus: ProgressPanelStatus, turnStopped: Boolean) {

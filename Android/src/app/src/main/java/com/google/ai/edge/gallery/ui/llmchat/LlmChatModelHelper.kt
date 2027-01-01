@@ -18,9 +18,11 @@ package com.google.ai.edge.gallery.ui.llmchat
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Debug
 import android.util.Log
 import com.google.ai.edge.gallery.common.ImageUtils
 import com.google.ai.edge.gallery.common.cleanUpMediapipeTaskErrorMessage
+import com.google.ai.edge.gallery.common.metrics.InferenceMetrics
 import com.google.ai.edge.gallery.common.metrics.InferenceStatus
 import com.google.ai.edge.gallery.common.metrics.MetricsTracker
 import com.google.ai.edge.gallery.common.metrics.asSession
@@ -74,6 +76,8 @@ import kotlinx.coroutines.withContext
 private const val TAG = "AGLlmChatModelHelper"
 private const val EXTRA_CONTEXT_EPHEMERAL_INFERENCE = "aicore_ephemeral_inference"
 
+private fun readProcessPssMb(): Float? = (Debug.getPss() / 1024f).takeIf { it > 0f }
+
 private fun Accelerator.toBackend(context: Context, cpuThreadCount: Int): Backend =
   when (this) {
     Accelerator.CPU -> Backend.CPU(threadCount = cpuThreadCount)
@@ -100,6 +104,10 @@ data class LlmModelInstance(
   var conversation: Conversation?,
   val metricsTracker: MetricsTracker? = null,
 ) : LlmConversationInstance {
+  @Volatile var lastTurnMetrics: InferenceMetrics? = null
+  @Volatile var lastTurnMemoryBeforeMb: Float? = null
+  @Volatile var lastTurnMemoryAfterMb: Float? = null
+
   val activeEphemeralConversations: MutableSet<Conversation> =
     Collections.synchronizedSet(mutableSetOf())
 
@@ -264,7 +272,7 @@ object LlmChatModelHelper : LlmModelHelper {
       )
     // Create an instance of LiteRT LM engine and conversation.
     try {
-      val enableBenchmark = false
+      val enableBenchmark = true
       ExperimentalFlags.enableBenchmark = enableBenchmark
       ExperimentalFlags.enableSpeculativeDecoding = speculativeDecoding
       Log.d(TAG, "Speculative decoding enabled: $speculativeDecoding")
@@ -630,6 +638,9 @@ object LlmChatModelHelper : LlmModelHelper {
     // Step 1: Start the turn before processing the input, so its latency includes the input
     // processing the user waits for.
     if (!isEphemeral) {
+      instance.lastTurnMemoryBeforeMb = readProcessPssMb()
+      instance.lastTurnMemoryAfterMb = null
+      instance.lastTurnMetrics = null
       instance.metricsTracker?.startTurn(conversation.asSession())
     }
     try {
@@ -674,11 +685,12 @@ object LlmChatModelHelper : LlmModelHelper {
               closeEphemeralConversationOnce()
             } else {
               // Finalize turn metrics with SUCCESS status.
-              val unused =
+              instance.lastTurnMetrics =
                 instance.metricsTracker?.endTurn(
                   statusCode = InferenceStatus.Code.SUCCESS,
                   errorMessage = null,
                 )
+              instance.lastTurnMemoryAfterMb = readProcessPssMb()
             }
             resultListener("", true, null)
           }
@@ -690,18 +702,20 @@ object LlmChatModelHelper : LlmModelHelper {
               // cancelled-turn metrics now that engine benchmark and token counts are ready.
               Log.i(TAG, "The inference is cancelled.")
               if (!isEphemeral) {
-                val unused = instance.metricsTracker?.cancelTurn()
+                instance.lastTurnMetrics = instance.metricsTracker?.cancelTurn()
+                instance.lastTurnMemoryAfterMb = readProcessPssMb()
               }
               resultListener("", true, null)
             } else {
               // Engine error or crash: record ERROR status with error message.
               Log.e(TAG, "onError", throwable)
               if (!isEphemeral) {
-                val unused =
+                instance.lastTurnMetrics =
                   instance.metricsTracker?.endTurn(
                     statusCode = InferenceStatus.Code.ERROR,
                     errorMessage = throwable.message ?: "Unknown error",
                   )
+                instance.lastTurnMemoryAfterMb = readProcessPssMb()
               }
               onError("Error: ${throwable.message}")
             }
