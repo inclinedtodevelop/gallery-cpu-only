@@ -23,6 +23,7 @@ import android.opengl.GLES20
 import android.os.Build
 import com.google.ai.edge.litertlm.ModelInfo
 import com.google.ai.edge.litertlm.Modality
+import com.google.ai.edge.litertlm.NpuBrand
 import java.io.File
 import java.io.IOException
 
@@ -94,7 +95,7 @@ object ComputeCapabilities {
       if (model.supportAudio) {
         supportedAudio = info.supportedBackends(Modality.AUDIO).mapNotNull { it.toAccelerator() }
       }
-      npuBrand = info.npuBrand(Modality.TEXT).orEmpty()
+      npuBrand = info.npuBrand(Modality.TEXT).takeIf { it != NpuBrand.UNKNOWN }?.name.orEmpty()
       modelSoc = info.socName(Modality.TEXT).orEmpty()
     }
 
