@@ -1272,6 +1272,11 @@
   <string name="config_label_accelerator" translatable="false">Accelerator</string>
   <!-- Label for the 'Vision accelerator' option in the model configuration dialog. -->
   <string name="config_label_vision_accelerator" translatable="false">Vision accelerator</string>
+  <string name="config_label_audio_accelerator" translatable="false">Audio accelerator</string>
+  <string name="config_label_cpu_threads" translatable="false">CPU worker threads</string>
+  <string name="config_label_model_memory_mode" translatable="false">Model weight loading</string>
+  <string name="config_label_compute_device_info" translatable="false">Detected compute hardware</string>
+  <string name="config_label_cpu_affinity_info" translatable="false">CPU core affinity</string>
   <!-- Label for the 'Visual token budget' dropdown option in the model configuration dialog. -->
   <string name="config_label_visual_token_budget" translatable="false">Visual token budget</string>
   <!-- Label for the 'Compatible accelerators' option in the model configuration dialog. -->

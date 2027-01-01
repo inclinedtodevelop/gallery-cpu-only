@@ -29,6 +29,8 @@ private const val MAX_TOPP = 1.0f
 private const val MIN_TEMPERATURE = 0.0f
 private const val MAX_TEMPERATURE = 2.0f
 private const val MAX_TEMPERATURE_AI_CORE = 1.0f
+const val MODEL_MEMORY_MODE_DEMAND_PAGED = "Demand-page from disk"
+const val MODEL_MEMORY_MODE_PRELOAD = "Preload into OS page cache"
 
 /**
  * The types of configuration editors available.
@@ -118,6 +120,16 @@ object ConfigKeys {
   val ACCELERATOR = ConfigKey("accelerator", "Accelerator", R.string.config_label_accelerator)
   val VISION_ACCELERATOR =
     ConfigKey("vision_accelerator", "Vision accelerator", R.string.config_label_vision_accelerator)
+  val AUDIO_ACCELERATOR =
+    ConfigKey("audio_accelerator", "Audio accelerator", R.string.config_label_audio_accelerator)
+  val CPU_THREADS =
+    ConfigKey("cpu_threads", "CPU worker threads", R.string.config_label_cpu_threads)
+  val MODEL_MEMORY_MODE =
+    ConfigKey("model_memory_mode", "Model weight loading", R.string.config_label_model_memory_mode)
+  val COMPUTE_DEVICE_INFO =
+    ConfigKey("compute_device_info", "Detected compute hardware", R.string.config_label_compute_device_info)
+  val CPU_AFFINITY_INFO =
+    ConfigKey("cpu_affinity_info", "CPU core affinity", R.string.config_label_cpu_affinity_info)
   val VISUAL_TOKEN_BUDGET =
     ConfigKey(
       "visual_token_budget",
@@ -457,8 +469,21 @@ fun createLlmChatConfigs(
         createTemperatureSliderConfig(defaultValue = defaultTemperature),
         SegmentedButtonConfig(
           key = ConfigKeys.ACCELERATOR,
-          defaultValue = accelerators[0].label,
+          defaultValue =
+            (accelerators.firstOrNull { it == Accelerator.CPU } ?: accelerators.first()).label,
           options = accelerators.map { it.label },
+        ),
+        NumberSliderConfig(
+          key = ConfigKeys.CPU_THREADS,
+          sliderMin = 1f,
+          sliderMax = Runtime.getRuntime().availableProcessors().coerceAtLeast(1).toFloat(),
+          defaultValue = Runtime.getRuntime().availableProcessors().coerceAtLeast(1).toFloat(),
+          valueType = ValueType.INT,
+        ),
+        SegmentedButtonConfig(
+          key = ConfigKeys.MODEL_MEMORY_MODE,
+          defaultValue = MODEL_MEMORY_MODE_DEMAND_PAGED,
+          options = listOf(MODEL_MEMORY_MODE_DEMAND_PAGED, MODEL_MEMORY_MODE_PRELOAD),
         ),
       )
       .toMutableList()
@@ -466,6 +491,7 @@ fun createLlmChatConfigs(
   if (supportThinking) {
     configs.add(BooleanSwitchConfig(key = ConfigKeys.ENABLE_THINKING, defaultValue = false))
   }
+
   if (supportSpeculativeDecoding) {
     configs.add(
       BooleanSwitchConfig(key = ConfigKeys.ENABLE_SPECULATIVE_DECODING, defaultValue = false)
@@ -487,8 +513,16 @@ fun createLlmChatConfigsForNpuModel(
   add(
     SegmentedButtonConfig(
       key = ConfigKeys.ACCELERATOR,
-      defaultValue = accelerators[0].label,
+      defaultValue =
+        (accelerators.firstOrNull { it == Accelerator.CPU } ?: accelerators.first()).label,
       options = accelerators.map { it.label },
+    )
+  )
+  add(
+    SegmentedButtonConfig(
+      key = ConfigKeys.MODEL_MEMORY_MODE,
+      defaultValue = MODEL_MEMORY_MODE_DEMAND_PAGED,
+      options = listOf(MODEL_MEMORY_MODE_DEMAND_PAGED, MODEL_MEMORY_MODE_PRELOAD),
     )
   )
 }

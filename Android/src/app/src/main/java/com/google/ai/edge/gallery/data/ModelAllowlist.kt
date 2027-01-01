@@ -226,18 +226,16 @@ data class AllowedModel(
       }
     }
 
-    if (isLlmModel && Accelerator.CPU !in accelerators) {
-      Log.i(TAG, "Ignoring LLM '$name' because the allowlist does not declare CPU support")
-      return null
-    }
-
     Accelerator.fromLabel(defaultConfig?.visionAccelerator)?.let { visionAccelerator = it }
     var audioAccelerator = Accelerator.fromLabel(defaultConfig?.audioAccelerator)
 
     if (isLlmModel) {
-      accelerators = listOf(Accelerator.CPU)
-      visionAccelerator = Accelerator.CPU
-      audioAccelerator = Accelerator.CPU
+      if (visionAccelerator !in accelerators) {
+        visionAccelerator = accelerators.first()
+      }
+      val resolvedAudioAccelerator =
+        Accelerator.CPU.takeIf { it in accelerators } ?: accelerators.first()
+      audioAccelerator = resolvedAudioAccelerator
       val defaultTopK: Int = defaultConfig?.topK ?: DEFAULT_TOPK
       val defaultTopP: Float = defaultConfig?.topP ?: DEFAULT_TOPP
       val defaultTemperature: Float = defaultConfig?.temperature ?: DEFAULT_TEMPERATURE
@@ -273,6 +271,15 @@ data class AllowedModel(
             )
           })
           .toMutableList()
+      if (llmSupportImage == true) {
+        configs.add(
+          SegmentedButtonConfig(
+            key = ConfigKeys.VISION_ACCELERATOR,
+            defaultValue = visionAccelerator.label,
+            options = accelerators.map { it.label },
+          )
+        )
+      }
     }
 
     var resolvedLearnMoreUrl =

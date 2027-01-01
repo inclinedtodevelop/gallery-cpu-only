@@ -65,6 +65,8 @@ import com.google.ai.edge.gallery.customtasks.xrlanguageteacher.models.xrTeacher
 import com.google.ai.edge.gallery.data.BuiltInTaskId
 import com.google.ai.edge.gallery.data.Config
 import com.google.ai.edge.gallery.data.ConfigKeys
+import com.google.ai.edge.gallery.data.ComputeCapabilities
+import com.google.ai.edge.gallery.data.LabelConfig
 import com.google.ai.edge.gallery.data.Model
 import com.google.ai.edge.gallery.data.ModelCapability
 import com.google.ai.edge.gallery.data.ModelDownloadStatusType
@@ -124,6 +126,7 @@ fun ModelPageAppBar(
   val initStatus by model.initStatusFlow.collectAsStateWithLifecycle()
   val isModelInitializing = initStatus is Model.InitializationStatus.Initializing
   val isModelInitialized = initStatus is Model.InitializationStatus.Initialized
+  val isModelInitializationFailed = initStatus is Model.InitializationStatus.Failed
   val audioConfigOnboardingDismissedInSession by
     modelManagerViewModel.audioConfigOnboardingDismissedInSession.collectAsStateWithLifecycle()
   val audioConfigOnboardingPromoViewed by
@@ -216,7 +219,10 @@ fun ModelPageAppBar(
         }
         if (showConfigButton) {
           val enableConfigButton =
-            !isModelInitializing && !inProgress && !actionsDisabled && isModelInitialized
+            !isModelInitializing &&
+              !inProgress &&
+              !actionsDisabled &&
+              (isModelInitialized || isModelInitializationFailed)
           IconButton(
             onClick = {
               showAudioConfigOnboarding = false
@@ -357,16 +363,25 @@ fun TaskConfigDialog(
     // The model file is read off the main thread; the model configs are updated on the main
     // thread.
     try {
-      val (specSupport, visionOptions, visionCeiling) =
+      val (modelInfoValues, computeReport) =
         withContext(Dispatchers.IO) {
-          ModelInfo.from(model.getPath(context)).use { modelInfo ->
-            Triple(
-              (modelInfo as? ModelInfo.Llm)?.hasSpeculativeDecodingSupport(),
-              modelInfo.visionSignatureSelection(),
-              modelInfo.maxVisionTokenBudget(),
-            )
-          }
+          val modelInfoValues =
+            ModelInfo.from(model.getPath(context)).use { modelInfo ->
+              Triple(
+                (modelInfo as? ModelInfo.Llm)?.hasSpeculativeDecodingSupport(),
+                modelInfo.visionSignatureSelection(),
+                modelInfo.maxVisionTokenBudget(),
+              )
+            }
+          val computeReport =
+            if (model.isLlm && model.isLiteRtLm) {
+              ComputeCapabilities.inspect(context, model)
+            } else {
+              null
+            }
+          modelInfoValues to computeReport
         }
+      val (specSupport, visionOptions, visionCeiling) = modelInfoValues
       if (specSupport != null) {
         supportsSpeculativeDecoding = specSupport
       }
@@ -377,12 +392,29 @@ fun TaskConfigDialog(
           rawOptions = visionOptions,
           ceiling = visionCeiling,
         )
-      currentConfigs = model.configs
-      currentConfigValues = model.configValues
+      if (computeReport != null) {
+        currentConfigValues = ComputeCapabilities.configureModel(model, computeReport)
+        currentConfigs = model.configs
+      }
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      // Ignore exceptions and assume not supported.
+      if (model.isLlm && model.isLiteRtLm) {
+        val errorMessage =
+          "Compute backends could not be verified: ${e.message ?: "model metadata probe failed"}. " +
+            "Backend choices are hidden until the model can be checked."
+        currentConfigs =
+          model.configs
+            .filterNot {
+              it.key == ConfigKeys.ACCELERATOR ||
+                it.key == ConfigKeys.VISION_ACCELERATOR ||
+                it.key == ConfigKeys.AUDIO_ACCELERATOR
+            }
+            .toMutableList()
+            .apply { add(0, LabelConfig(ConfigKeys.COMPUTE_DEVICE_INFO, errorMessage)) }
+        currentConfigValues =
+          model.configValues + (ConfigKeys.COMPUTE_DEVICE_INFO.label to errorMessage)
+      }
     }
   }
 
@@ -503,7 +535,9 @@ fun TaskConfigDialog(
       val oldConfigValues = model.configValues
       model.prevConfigValues = oldConfigValues
       model.configValues = curConfigValues.filterKeys {
-        it != ConfigKeys.ENABLE_AUTO_CONTEXT_COMPACT.label
+        it != ConfigKeys.ENABLE_AUTO_CONTEXT_COMPACT.label &&
+          it != ConfigKeys.COMPUTE_DEVICE_INFO.label &&
+          it != ConfigKeys.CPU_AFFINITY_INFO.label
       }
       when (task.id) {
         BuiltInTaskId.LLM_AGENT_CHAT -> {

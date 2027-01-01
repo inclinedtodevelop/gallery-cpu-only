@@ -21,6 +21,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.google.ai.edge.gallery.BuildConfig
 import com.google.ai.edge.gallery.data.Model
+import com.google.ai.edge.gallery.data.ConfigKeys
 import com.google.ai.edge.gallery.proto.BenchmarkResult
 import com.google.ai.edge.gallery.proto.ValueSeries
 import com.google.ai.edge.gallery.proto.benchmarkResult
@@ -77,6 +78,11 @@ object LlmBenchmarkRunner {
       modelPath = model.getPath(context = context),
       modelName = model.name,
       accelerator = accelerator,
+      cpuThreadCount =
+        model.getIntConfigValue(
+          ConfigKeys.CPU_THREADS,
+          Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+        ),
       prefillTokens = prefillTokens,
       decodeTokens = decodeTokens,
       runCount = runCount,
@@ -99,6 +105,7 @@ object LlmBenchmarkRunner {
     modelPath: String,
     modelName: String,
     accelerator: String,
+    cpuThreadCount: Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
     prefillTokens: Int,
     decodeTokens: Int,
     runCount: Int,
@@ -124,7 +131,12 @@ object LlmBenchmarkRunner {
     val nonFirstInitTimesMs = mutableListOf<Double>()
 
     if (runCount > 0) {
-      val backend = backendForAccelerator(context = context, accelerator = accelerator)
+      val backend =
+        backendForAccelerator(
+          context = context,
+          accelerator = accelerator,
+          cpuThreadCount = cpuThreadCount,
+        )
       val benchmarkCacheDir = File(context.cacheDir, "benchmark_${startMs}_${UUID.randomUUID()}")
       val needCleanUpCacheDir = benchmarkCacheDir.mkdirs()
       try {
@@ -195,15 +207,19 @@ object LlmBenchmarkRunner {
   }
 
   @VisibleForTesting
-  internal fun backendForAccelerator(context: Context, accelerator: String): Backend {
+  internal fun backendForAccelerator(
+    context: Context,
+    accelerator: String,
+    cpuThreadCount: Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+  ): Backend {
     return when (accelerator.trim().lowercase(Locale.US)) {
       "gpu" -> Backend.GPU()
       "npu",
       "tpu" -> Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir.orEmpty())
-      "cpu" -> Backend.CPU()
+      "cpu" -> Backend.CPU(threadCount = cpuThreadCount.coerceAtLeast(1))
       else -> {
         Log.w(TAG, "Unrecognized accelerator '$accelerator', falling back to CPU")
-        Backend.CPU()
+        Backend.CPU(threadCount = cpuThreadCount.coerceAtLeast(1))
       }
     }
   }

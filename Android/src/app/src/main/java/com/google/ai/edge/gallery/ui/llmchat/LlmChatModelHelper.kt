@@ -24,13 +24,17 @@ import com.google.ai.edge.gallery.common.cleanUpMediapipeTaskErrorMessage
 import com.google.ai.edge.gallery.common.metrics.InferenceStatus
 import com.google.ai.edge.gallery.common.metrics.MetricsTracker
 import com.google.ai.edge.gallery.common.metrics.asSession
+import com.google.ai.edge.gallery.data.Accelerator
 import com.google.ai.edge.gallery.data.ConfigKeys
+import com.google.ai.edge.gallery.data.ComputeCapabilities
 import com.google.ai.edge.gallery.data.DEFAULT_MAX_TOKEN
 import com.google.ai.edge.gallery.data.DEFAULT_TEMPERATURE
 import com.google.ai.edge.gallery.data.DEFAULT_TOPK
 import com.google.ai.edge.gallery.data.DEFAULT_TOPP
+import com.google.ai.edge.gallery.data.MODEL_MEMORY_MODE_PRELOAD
 import com.google.ai.edge.gallery.data.Model
 import com.google.ai.edge.gallery.data.ModelCapability
+import com.google.ai.edge.gallery.data.ModelWeightPreloader
 import com.google.ai.edge.gallery.data.THOUGHT_CHANNEL
 import com.google.ai.edge.gallery.data.markInitializationFailed
 import com.google.ai.edge.gallery.data.markInitializationStarted
@@ -69,6 +73,14 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "AGLlmChatModelHelper"
 private const val EXTRA_CONTEXT_EPHEMERAL_INFERENCE = "aicore_ephemeral_inference"
+
+private fun Accelerator.toBackend(context: Context, cpuThreadCount: Int): Backend =
+  when (this) {
+    Accelerator.CPU -> Backend.CPU(threadCount = cpuThreadCount)
+    Accelerator.GPU -> Backend.GPU()
+    Accelerator.NPU -> Backend.NPU(context.applicationInfo.nativeLibraryDir)
+    Accelerator.TPU -> Backend.NPU(context.applicationInfo.nativeLibraryDir)
+  }
 
 /**
  * Holds the runtime state for an initialized LiteRT-LM model.
@@ -201,25 +213,23 @@ object LlmChatModelHelper : LlmModelHelper {
     // Prepare options.
     val maxTokens =
       model.getIntConfigValue(key = ConfigKeys.MAX_TOKENS, defaultValue = DEFAULT_MAX_TOKEN)
-    val visionBackend = Backend.CPU()
     val shouldEnableImage = supportImage
     val shouldEnableAudio = supportAudio
-    val preferredBackend = Backend.CPU()
-    Log.d(TAG, "Preferred backend: $preferredBackend")
-
     val modelPath = model.getPath(context = context)
-    val engineConfig =
-      EngineConfig(
-        modelPath = modelPath,
-        backend = preferredBackend,
-        visionBackend = if (shouldEnableImage) visionBackend else null, // must be GPU for Gemma 3n
-        audioBackend = if (shouldEnableAudio) Backend.CPU() else null, // must be CPU for Gemma 3n
-        maxNumTokens = maxTokens,
-        cacheDir =
-          if (modelPath.startsWith("/data/local/tmp"))
-            context.getExternalFilesDir(null)?.absolutePath
-          else null,
+    val selectedTextAccelerator =
+      Accelerator.fromLabel(model.configValues[ConfigKeys.ACCELERATOR.label]?.toString())
+        ?: model.backendSpec.defaultAccelerator
+        ?: Accelerator.CPU
+    val selectedVisionAccelerator =
+      Accelerator.fromLabel(model.configValues[ConfigKeys.VISION_ACCELERATOR.label]?.toString())
+        ?: model.backendSpec.visionAccelerator
+    val selectedAudioAccelerator = Accelerator.CPU
+    val cpuThreadCount =
+      model.getIntConfigValue(
+        key = ConfigKeys.CPU_THREADS,
+        defaultValue = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
       )
+        .coerceAtLeast(1)
 
     var supportsSpeculativeDecoding = false
     // Check if the model file supports speculative decoding and visual token budget selection.
@@ -258,6 +268,50 @@ object LlmChatModelHelper : LlmModelHelper {
       ExperimentalFlags.enableBenchmark = enableBenchmark
       ExperimentalFlags.enableSpeculativeDecoding = speculativeDecoding
       Log.d(TAG, "Speculative decoding enabled: $speculativeDecoding")
+      val capabilities = ComputeCapabilities.inspect(context, model)
+      check(selectedTextAccelerator in capabilities.textBackends) {
+        "${selectedTextAccelerator.label} is unavailable for text inference on this device/model. " +
+          "Available choices: ${capabilities.textBackends.joinToString { it.label }.ifBlank { "none" }}."
+      }
+      if (shouldEnableImage) {
+        check(selectedVisionAccelerator in capabilities.visionBackends) {
+          "${selectedVisionAccelerator.label} is unavailable for vision on this device/model. " +
+            "Available choices: ${capabilities.visionBackends.joinToString { it.label }.ifBlank { "none" }}."
+        }
+      }
+      if (shouldEnableAudio) {
+        check(selectedAudioAccelerator in capabilities.audioBackends) {
+          "${selectedAudioAccelerator.label} is unavailable for audio on this device/model. " +
+            "Available choices: ${capabilities.audioBackends.joinToString { it.label }.ifBlank { "none" }}."
+        }
+      }
+      if (
+        model.configValues[ConfigKeys.MODEL_MEMORY_MODE.label]?.toString() ==
+          MODEL_MEMORY_MODE_PRELOAD
+      ) {
+        ModelWeightPreloader.preload(context, modelPath, model.name)
+      }
+      val engineConfig =
+        EngineConfig(
+          modelPath = modelPath,
+          backend = selectedTextAccelerator.toBackend(context, cpuThreadCount),
+          visionBackend =
+            if (shouldEnableImage) selectedVisionAccelerator.toBackend(context, cpuThreadCount)
+            else null,
+          audioBackend =
+            if (shouldEnableAudio) Backend.CPU(threadCount = cpuThreadCount)
+            else null,
+          maxNumTokens = maxTokens,
+          cacheDir =
+            if (modelPath.startsWith("/data/local/tmp"))
+              context.getExternalFilesDir(null)?.absolutePath
+            else null,
+        )
+      Log.d(
+        TAG,
+        "Using text=$selectedTextAccelerator, vision=$selectedVisionAccelerator, " +
+          "audio=$selectedAudioAccelerator, CPU threads=$cpuThreadCount",
+      )
       val engine = Engine(engineConfig)
       try {
         engine.initialize()
@@ -283,6 +337,7 @@ object LlmChatModelHelper : LlmModelHelper {
         )
       )
     } catch (e: Exception) {
+      ModelWeightPreloader.release(model.name)
       val errorMsg = cleanUpMediapipeTaskErrorMessage(e.message ?: "Unknown error")
       model.markInitializationFailed(errorMsg)
       metricsTracker.onModelInitialized()
@@ -448,6 +503,8 @@ object LlmChatModelHelper : LlmModelHelper {
     } catch (e: Exception) {
       Log.e(TAG, "Failed to close the engine: ${e.message}")
     }
+
+    ModelWeightPreloader.release(model.name)
 
     instance.metricsTracker?.resetSession()
     instance.metricsTracker?.close()

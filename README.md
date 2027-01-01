@@ -57,13 +57,20 @@ For users without Google Play access, install the apk from the [**latest release
 
 * **100% On-Device Privacy**: All model inferences happen directly on your device hardware. No internet is required, ensuring total privacy for your prompts, images, and sensitive data.
 
-## CPU-only LLM mode
+## LLM compute settings
 
-This copy configures LiteRT-LM LLM inference to use the device CPU, including the vision encoder.
-GPU/NPU accelerator choices are disabled for LLMs and imported models, and hardware-specific
-AICore LLM entries are omitted. Use CPU-compatible `.litertlm` models; CPU inference may be slower
-than accelerator-backed inference and still depends on available memory and model compatibility.
-Other non-LLM features retain their own runtime and hardware requirements.
+LiteRT-LM models can select CPU, GPU, or NPU independently for text and vision when the model and
+device report that backend as compatible. The current audio path remains on CPU. The settings
+dialog reports detected CPU/GPU details and model/device compatibility; a backend initialization
+can still fail if a device driver does not support that model. LiteRT-LM selects one backend per
+modality; it does not split a single text inference across CPU, GPU, and NPU at once. A CPU
+worker-thread count is configurable.
+LiteRT-LM 0.21 does not expose thread affinity, so pinning workers to big CPU cores is not available.
+
+Model weights are demand-paged from disk by default. An optional preload setting touches and keeps
+file mappings to warm the OS page cache before engine startup, but Android may reclaim those pages;
+it cannot guarantee that all weights remain resident in RAM. Saved chats remain available from the
+chat history panel. Hardware-specific AICore LLM entries remain omitted.
 
 ## 🏁 Get Started in Minutes!
 
