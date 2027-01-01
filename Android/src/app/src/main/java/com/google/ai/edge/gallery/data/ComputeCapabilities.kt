@@ -94,8 +94,8 @@ object ComputeCapabilities {
       if (model.supportAudio) {
         supportedAudio = info.supportedBackends(Modality.AUDIO).mapNotNull { it.toAccelerator() }
       }
-      npuBrand = info.npuBrand().orEmpty()
-      modelSoc = info.socName().orEmpty()
+      npuBrand = info.npuBrand(Modality.TEXT).orEmpty()
+      modelSoc = info.socName(Modality.TEXT).orEmpty()
     }
 
     val allowlisted = model.backendSpec.accelerators.toSet()
